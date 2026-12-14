@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>AgentSpeakIM</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.agentspeak.inputmethod.AgentSpeakIM</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Agent Speak Keyboard</string>
+    <key>CFBundleDisplayName</key>
+    <string>Agent Speak Keyboard</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSBackgroundOnly</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+
+    <!-- InputMethodKit Server Registration -->
+    <key>InputMethodConnectionName</key>
+    <string>com.agentspeak.inputmethod.AgentSpeakIM_Connection</string>
+    <key>InputMethodServerControllerClass</key>
+    <string>AgentSpeakInputController</string>
+
+    <!-- Primary Language & Script Repertoire -->
+    <key>TISIntendedLanguage</key>
+    <string>bn</string>
+    <key>tsInputMethodCharacterRepertoireKey</key>
+    <array>
+        <string>Beng</string>
+        <string>Latn</string>
+    </array>
+    <key>tsInputMethodIconFileKey</key>
+    <string>menu_icon.pdf</string>
+
+    <!-- Multi-Language Mode Definitions (Extensible for Future Languages) -->
+    <key>ComponentInputModeDict</key>
+    <dict>
+        <key>tsInputModeListKey</key>
+        <dict>
+            <key>com.agentspeak.inputmethod.AgentSpeakIM.avro</key>
+            <dict>
+                <key>TISInputSourceID</key>
+                <string>com.agentspeak.inputmethod.AgentSpeakIM.avro</string>
+                <key>TISIntendedLanguage</key>
+                <string>bn</string>
+                <key>tsInputModeDefaultStateKey</key>
+                <true/>
+                <key>tsInputModeIsVisibleKey</key>
+                <true/>
+                <key>tsInputModeMenuIconFileKey</key>
+                <string>menu_icon_bn.pdf</string>
+                <key>tsInputModePaletteIconFileKey</key>
+                <string>menu_icon_bn.pdf</string>
+                <key>tsInputModePrimaryInScriptKey</key>
+                <true/>
+                <key>tsInputModeScriptKey</key>
+                <string>smBengali</string>
+            </dict>
+            <key>com.agentspeak.inputmethod.AgentSpeakIM.english</key>
+            <dict>
+                <key>TISInputSourceID</key>
+                <string>com.agentspeak.inputmethod.AgentSpeakIM.english</string>
+                <key>TISIntendedLanguage</key>
+                <string>en</string>
+                <key>tsInputModeDefaultStateKey</key>
+                <false/>
+                <key>tsInputModeIsVisibleKey</key>
+                <true/>
+                <key>tsInputModeMenuIconFileKey</key>
+                <string>menu_icon_en.pdf</string>
+                <key>tsInputModePaletteIconFileKey</key>
+                <string>menu_icon_en.pdf</string>
+                <key>tsInputModePrimaryInScriptKey</key>
+                <false/>
+                <key>tsInputModeScriptKey</key>
+                <string>smRoman</string>
+            </dict>
+        </dict>
+        <key>tsVisibleInputModeOrderedArrayKey</key>
+        <array>
+            <string>com.agentspeak.inputmethod.AgentSpeakIM.avro</string>
+            <string>com.agentspeak.inputmethod.AgentSpeakIM.english</string>
+        </array>
+    </dict>
+</dict>
+</plist>

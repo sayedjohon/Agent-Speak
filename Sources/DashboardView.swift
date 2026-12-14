@@ -21,6 +21,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
     case workspaces = "Connected AI"
     case hardware = "Hologram & HUD"
     case gestures = "Vision & Gestures"
+    case keyboard = "Keyboard"
     case shortcuts = "Shortcuts & CLI"
     
     var id: String { rawValue }
@@ -32,6 +33,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
         case .workspaces: return "circle.hexagongrid.fill"
         case .hardware: return "atom"
         case .gestures: return "hand.raised.fingers.spread.fill"
+        case .keyboard: return "keyboard"
         case .shortcuts: return "command"
         }
     }
@@ -43,6 +45,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
         case .workspaces: return [Color.indigo, Color.purple]
         case .hardware: return [Color.teal, Color.blue]
         case .gestures: return [Color.cyan, Color.teal]
+        case .keyboard: return [Color.green, Color.teal]
         case .shortcuts: return [Color.orange, Color.red]
         }
     }
@@ -395,6 +398,8 @@ public struct DashboardView: View {
                         hardwareTab
                     case .gestures:
                         DashboardGestureView()
+                    case .keyboard:
+                        DashboardKeyboardView()
                     case .shortcuts:
                         shortcutsTab
                     }
@@ -411,6 +416,7 @@ public struct DashboardView: View {
         case .workspaces: return "Monitors text output from local AI assistants. Never accesses microphone."
         case .hardware: return "Customize dynamic camera notch HUD and menu bar status icon."
         case .gestures: return "Dual-hand camera gesture tracking, cursor navigation, and hands-free shortcuts."
+        case .keyboard: return "Native macOS Avro Phonetic Bengali & multi-language keyboard settings."
         case .shortcuts: return "Global keyboard shortcuts and terminal command cheat sheet."
         }
     }

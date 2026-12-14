@@ -46,9 +46,16 @@ elif [[ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk" ]]; then
     SDK_ARGS=(-sdk "/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk")
 fi
 
-# 2. Compile Unified Application (Sources/*.swift)
+# 2. Compile Unified Application (Sources/*.swift + Shared Input Method Engine)
 echo -e "${CYAN}→ Compiling Agent Speak application (Swift)...${NC}"
-swiftc "${SDK_ARGS[@]}" -j 4 "$SCRIPT_DIR"/Sources/*.swift -o "/tmp/AgentSpeakBinary"
+swiftc "${SDK_ARGS[@]}" -j 4 \
+    "$SCRIPT_DIR/Shared/InputLanguageProtocol.swift" \
+    "$SCRIPT_DIR/Shared/InputMethodConfig.swift" \
+    "$SCRIPT_DIR/InputMethod/Sources/AvroPhoneticGrammar.swift" \
+    "$SCRIPT_DIR/InputMethod/Sources/AvroDictionary.swift" \
+    "$SCRIPT_DIR/InputMethod/Sources/AvroPhoneticEngine.swift" \
+    "$SCRIPT_DIR"/Sources/*.swift \
+    -o "/tmp/AgentSpeakBinary"
 mv "/tmp/AgentSpeakBinary" "$APPS_DIR/Agent Speak.app/Contents/MacOS/AgentSpeak"
 cp "$SCRIPT_DIR/dashboard/Info.plist" "$APPS_DIR/Agent Speak.app/Contents/Info.plist"
 chmod +x "$APPS_DIR/Agent Speak.app/Contents/MacOS/AgentSpeak"
@@ -78,6 +85,11 @@ defaults write com.agentspeak.app "NSStatusItem Preferred Position Item-0" -floa
 # Also keep a copy in bin/
 mkdir -p "$SCRIPT_DIR/bin"
 cp "$APPS_DIR/Agent Speak.app/Contents/MacOS/AgentSpeak" "$SCRIPT_DIR/bin/AgentSpeak"
+
+# 2b. Build, Embed & Register AgentSpeakIM.app (macOS Input Method)
+echo -e "${CYAN}→ Building & registering AgentSpeakIM keyboard extension...${NC}"
+bash "$SCRIPT_DIR/scripts/build_im.sh"
+AGENT_SPEAK_APP="$APPS_DIR/Agent Speak.app" bash "$SCRIPT_DIR/scripts/install_im.sh"
 
 # 3. Compile Native Swift CLI (CLI/main.swift)
 echo -e "${CYAN}→ Compiling 'agentspeak' CLI controller...${NC}"

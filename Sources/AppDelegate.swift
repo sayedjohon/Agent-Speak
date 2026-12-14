@@ -69,6 +69,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
         FnDictationController.shared.start()
         registerGlobalHotKeys()
         
+        InputMethodManager.shared.onLanguageSwitched = { language in
+            NSLog("[AgentSpeak] Switched keyboard language to: %@", language.nativeName)
+        }
+        
         // Listen for live speech state to toggle tray visual indicator
         SpeechQueueManager.shared.onSpeakingChanged = { [weak self] isSpeaking in
             self?.updateTrayIcon(isSpeaking: isSpeaking)
@@ -423,6 +427,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
         }
         holoItem.target = self
         menu.addItem(holoItem)
+        
+        menu.addItem(NSMenuItem.separator())
+        for item in InputMethodManager.shared.buildMenuItems() {
+            menu.addItem(item)
+        }
         
         // 7. Hologram Blend Mode Submenu (Photoshop Modes)
         let blendSubmenu = NSMenu()
@@ -836,14 +845,30 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
             }
         }
         
-        // Redundant NSEvent Global Monitor for Control + G and Control + R
+        // Redundant NSEvent Global Monitor for Control + G, Control + R, and Keyboard Language Switch
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let imConfig = InputMethodManager.shared.config
+            let relevantFlags = event.modifierFlags.intersection([.command, .control, .option, .shift]).rawValue
+            if event.keyCode == imConfig.switchShortcutKeyCode && relevantFlags == imConfig.switchShortcutModifiers {
+                Task { @MainActor in
+                    InputMethodManager.shared.cycleLanguage()
+                }
+                return
+            }
             guard event.modifierFlags.contains(.control), let key = event.charactersIgnoringModifiers?.lowercased() else { return }
             if key == "g" || event.keyCode == 5 { DispatchQueue.main.async { self?.toggleHandsFreeGestures() } }
             else if key == "r" || event.keyCode == 15 { DispatchQueue.main.async { self?.replayLastSpeech() } }
         }
         
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let imConfig = InputMethodManager.shared.config
+            let relevantFlags = event.modifierFlags.intersection([.command, .control, .option, .shift]).rawValue
+            if event.keyCode == imConfig.switchShortcutKeyCode && relevantFlags == imConfig.switchShortcutModifiers {
+                Task { @MainActor in
+                    InputMethodManager.shared.cycleLanguage()
+                }
+                return nil
+            }
             guard event.modifierFlags.contains(.control), let key = event.charactersIgnoringModifiers?.lowercased() else { return event }
             if key == "g" || event.keyCode == 5 { DispatchQueue.main.async { self?.toggleHandsFreeGestures() }; return nil }
             else if key == "r" || event.keyCode == 15 { DispatchQueue.main.async { self?.replayLastSpeech() }; return nil }
