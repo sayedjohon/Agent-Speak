@@ -22,6 +22,7 @@ public final class AvroDictionary: @unchecked Sendable {
     private var suffixMap: [String: String] = [:]
     private var maxSuffixLength: Int = 0
     private var userHistory: [String: [String: Int]] = [:]
+    private var customPhrases: [String: String] = [:]
 
     private let lock = NSLock()
     private let ioQueue = DispatchQueue(label: "com.agentspeak.avro.io", qos: .userInitiated)
@@ -35,6 +36,13 @@ public final class AvroDictionary: @unchecked Sendable {
             queue: .main
         ) { [weak self] _ in
             self?.clearUserHistory(broadcast: false)
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: InputMethodIPC.customPhrasesChangedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.reloadCustomPhrases()
         }
         if loadBundledAsync {
             if let bundledDir = Self.defaultBundledDictionariesDirectory() {
@@ -147,7 +155,22 @@ public final class AvroDictionary: @unchecked Sendable {
             appendUnique(phoneticText, source: .phonetic)
         }
 
-        // 2. Learned user history for this exact raw key
+        // 2. Custom user phrases / snippets (exact & prefix match, highest priority)
+        if key.count >= 2 {
+            let exactPhrase = customPhrases[raw] ?? customPhrases[key]
+            if let phrase = exactPhrase {
+                appendUnique(phrase, source: .userHistory, annotation: "phrase")
+            }
+            let prefixPhrases = customPhrases
+                .filter { ($0.key.hasPrefix(key) || $0.key.hasPrefix(raw)) && $0.key != key && $0.key != raw }
+                .sorted { $0.key.count < $1.key.count }
+            for (_, phrase) in prefixPhrases {
+                appendUnique(phrase, source: .userHistory, annotation: "phrase")
+                if result.count >= limit { break }
+            }
+        }
+
+        // 2a. Learned user history for this exact raw key
         if let learned = userHistory[raw] ?? (hasExplicitAvroCase ? nil : userHistory[key]) {
             let sortedLearned = learned.sorted { $0.value > $1.value }.map(\.key)
             for word in sortedLearned {
@@ -274,6 +297,67 @@ public final class AvroDictionary: @unchecked Sendable {
         if broadcast {
             DistributedNotificationCenter.default().postNotificationName(
                 InputMethodIPC.clearUserHistoryNotification,
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
+        }
+    }
+
+    // MARK: - Custom User Phrases / Snippets
+
+    public func allCustomPhrases() -> [(trigger: String, phrase: String)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return customPhrases
+            .map { (trigger: $0.key, phrase: $0.value) }
+            .sorted { $0.trigger < $1.trigger }
+    }
+
+    public func upsertCustomPhrase(trigger: String, phrase: String) {
+        let cleanTrigger = trigger.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanPhrase = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanTrigger.count >= 2, !cleanPhrase.isEmpty else { return }
+
+        lock.lock()
+        customPhrases[cleanTrigger] = cleanPhrase
+        let snapshot = customPhrases
+        lock.unlock()
+
+        saveCustomPhrasesAsync(snapshot)
+    }
+
+    public func removeCustomPhrase(trigger: String) {
+        let cleanTrigger = trigger.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        lock.lock()
+        customPhrases.removeValue(forKey: cleanTrigger)
+        let snapshot = customPhrases
+        lock.unlock()
+
+        saveCustomPhrasesAsync(snapshot)
+    }
+
+    private func reloadCustomPhrases() {
+        let dir = InputMethodIPC.dictionariesDirectory
+        let phrasesURL = dir.appendingPathComponent("avro_custom_phrases.json")
+        if let data = try? Data(contentsOf: phrasesURL),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            lock.lock()
+            customPhrases = decoded
+            lock.unlock()
+        }
+    }
+
+    private func saveCustomPhrasesAsync(_ snapshot: [String: String]) {
+        ioQueue.async {
+            let dir = InputMethodIPC.dictionariesDirectory
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let phrasesURL = dir.appendingPathComponent("avro_custom_phrases.json")
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: phrasesURL, options: .atomic)
+            }
+            DistributedNotificationCenter.default().postNotificationName(
+                InputMethodIPC.customPhrasesChangedNotification,
                 object: nil,
                 userInfo: nil,
                 deliverImmediately: true
@@ -493,6 +577,8 @@ public final class AvroDictionary: @unchecked Sendable {
            let decoded = try? JSONDecoder().decode([String: [String: Int]].self, from: data) {
             userHistory = decoded
         }
+
+        reloadCustomPhrases()
     }
 
     private func saveUserHistoryAsync(_ snapshot: [String: [String: Int]]) {

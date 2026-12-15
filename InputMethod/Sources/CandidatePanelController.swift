@@ -261,10 +261,11 @@ private struct CandidateRowView: View {
                 .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
                 .frame(width: 14, alignment: .trailing)
 
-            Text(item.text)
-                .font(.system(size: fontSize, weight: isSelected ? .medium : .regular))
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
-                .lineLimit(1)
+            MarqueeCandidateText(
+                text: item.text,
+                fontSize: fontSize,
+                isSelected: isSelected
+            )
 
             Spacer(minLength: 6)
 
@@ -286,5 +287,66 @@ private struct CandidateRowView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(isSelected ? Color.accentColor : Color.clear)
         )
+    }
+}
+
+private struct MarqueeCandidateText: View {
+    let text: String
+    let fontSize: CGFloat
+    let isSelected: Bool
+
+    private var measuredTextWidth: CGFloat {
+        let weight: NSFont.Weight = isSelected ? .medium : .regular
+        let font = NSFont.systemFont(ofSize: fontSize, weight: weight)
+        return ceil((text as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    var body: some View {
+        let baseFont = Font.system(size: fontSize, weight: isSelected ? .medium : .regular)
+        let color: Color = isSelected ? .white : .primary
+        let textW = measuredTextWidth
+
+        GeometryReader { geo in
+            let overflow = max(0, textW - geo.size.width)
+            if isSelected && overflow > 4 {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+                    let offset = marqueeOffset(at: timeline.date, overflow: overflow)
+                    Text(text)
+                        .font(baseFont)
+                        .foregroundStyle(color)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .offset(x: offset)
+                }
+            } else {
+                Text(text)
+                    .font(baseFont)
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: ceil(fontSize * 1.45))
+        .clipped()
+    }
+
+    private func marqueeOffset(at date: Date, overflow: CGFloat) -> CGFloat {
+        let distance = overflow + 12
+        let speed: CGFloat = 42.0 // comfortable human reading pace (pts/sec)
+        let leadPause: Double = 1.0
+        let tailPause: Double = 1.0
+        let scrollDuration = Double(distance / speed)
+        let cycle = leadPause + scrollDuration + tailPause
+        guard cycle > 0 else { return 0 }
+
+        let elapsed = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
+        if elapsed < leadPause {
+            return 0
+        } else if elapsed < leadPause + scrollDuration {
+            let progress = CGFloat((elapsed - leadPause) / scrollDuration)
+            return -distance * progress
+        } else {
+            return -distance
+        }
     }
 }

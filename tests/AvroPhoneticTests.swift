@@ -215,5 +215,15 @@ runner.assertTrue(
 engine.reset()
 dict.clearUserHistory(broadcast: false)
 
+// 5. Custom phrase / snippet suggestion
+dict.upsertCustomPhrase(trigger: "intro", phrase: "সালাম, আমি সায়েদ জোহন বলছি।")
+for ch in "int" { _ = engine.handleCharacter(ch) }
+runner.assertTrue(
+    engine.state.candidates.contains(where: { $0.text == "সালাম, আমি সায়েদ জোহন বলছি।" }),
+    "Prefix 'int' suggests custom phrase 'সালাম, আমি সায়েদ জোহন বলছি।'"
+)
+engine.reset()
+dict.removeCustomPhrase(trigger: "intro")
+
 print("AvroPhoneticTests finished: \(runner.passed) passed, \(runner.failed) failed.")
 exit(runner.failed == 0 ? 0 : 1)

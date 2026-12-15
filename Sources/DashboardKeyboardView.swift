@@ -11,6 +11,9 @@ public struct DashboardKeyboardView: View {
     @State private var shortcutMonitor: Any?
     @State private var sandboxInput = "ami banglay gan gai. se koreche."
     @State private var showCheatSheet = false
+    @State private var newPhraseTrigger = ""
+    @State private var newPhraseText = ""
+    @State private var customPhrases: [(trigger: String, phrase: String)] = AvroDictionary.shared.allCustomPhrases()
 
     public init() {}
 
@@ -21,6 +24,7 @@ public struct DashboardKeyboardView: View {
                 languagesSection
                 shortcutSection
                 avroOptionsSection
+                customPhrasesSection
                 liveTestPadSection
                 cheatSheetSection
             }
@@ -28,6 +32,7 @@ public struct DashboardKeyboardView: View {
         }
         .onAppear {
             manager.refreshSystemStatus()
+            customPhrases = AvroDictionary.shared.allCustomPhrases()
         }
         .onDisappear {
             stopRecordingShortcut()
@@ -291,6 +296,75 @@ public struct DashboardKeyboardView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(AvroDictionary.shared.learnedWordCount == 0)
+                }
+            }
+            .padding(6)
+        }
+    }
+
+    // MARK: - 4b. Custom Phrases & Snippets
+
+    private var customPhrasesSection: some View {
+        GroupBox("Custom Phrases & Snippets") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Add a short trigger (at least 2 letters) and any full Bengali or English line. Type the trigger to get it in the suggestion box.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    TextField("Trigger (e.g., intro)", text: $newPhraseTrigger)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 150)
+
+                    TextField("Full phrase or entire line...", text: $newPhraseText)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button("Add") {
+                        AvroDictionary.shared.upsertCustomPhrase(
+                            trigger: newPhraseTrigger,
+                            phrase: newPhraseText
+                        )
+                        customPhrases = AvroDictionary.shared.allCustomPhrases()
+                        newPhraseTrigger = ""
+                        newPhraseText = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(
+                        newPhraseTrigger.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 ||
+                        newPhraseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+                }
+
+                if !customPhrases.isEmpty {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(customPhrases, id: \.trigger) { item in
+                            HStack(spacing: 8) {
+                                Text(item.trigger)
+                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+
+                                Text(item.phrase)
+                                    .font(.subheadline)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+
+                                Spacer()
+
+                                Button(role: .destructive) {
+                                    AvroDictionary.shared.removeCustomPhrase(trigger: item.trigger)
+                                    customPhrases = AvroDictionary.shared.allCustomPhrases()
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
             }
             .padding(6)
