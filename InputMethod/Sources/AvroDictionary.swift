@@ -131,11 +131,16 @@ public final class AvroDictionary: @unchecked Sendable {
         let hasExplicitAvroCase = raw != key
         var seen = Set<String>()
         var result: [CandidateItem] = []
+        var learnedEnglish: [String] = []
 
         func appendUnique(_ text: String, source: CandidateItem.Source, annotation: String? = nil) {
             guard !text.isEmpty, !seen.contains(text) else { return }
             seen.insert(text)
             result.append(CandidateItem(text: text, source: source, annotation: annotation))
+        }
+
+        func isEnglishWord(_ text: String) -> Bool {
+            !text.isEmpty && text.unicodeScalars.allSatisfy { $0.isASCII }
         }
 
         // 1. Autocorrect lookup (exact-case first; lowercase fallback only without explicit Avro caps)
@@ -174,15 +179,19 @@ public final class AvroDictionary: @unchecked Sendable {
             }
         }
 
-        // 2a. Learned user history for this exact raw key
+        // 2a. Learned user history for this exact raw key (Bengali on top; English deferred to lower area)
         if let learned = userHistory[raw] ?? (hasExplicitAvroCase ? nil : userHistory[key]) {
             let sortedLearned = learned.sorted { $0.value > $1.value }.map(\.key)
             for word in sortedLearned {
-                appendUnique(word, source: .userHistory, annotation: "★")
+                if isEnglishWord(word) {
+                    if !learnedEnglish.contains(word) { learnedEnglish.append(word) }
+                } else {
+                    appendUnique(word, source: .userHistory, annotation: "★")
+                }
             }
         }
 
-        // 2b. Prefix completions from learned user history (custom names, new words, personal style)
+        // 2b. Prefix completions from learned user history (Bengali on top; English deferred to lower area)
         if key.count >= 2 && result.count < limit {
             let prefixEntries: [(word: String, count: Int, keyLen: Int)] = userHistory.flatMap { histKey, counts -> [(word: String, count: Int, keyLen: Int)] in
                 let matchesPrefix = histKey.hasPrefix(raw) || (!hasExplicitAvroCase && histKey.lowercased().hasPrefix(key))
@@ -195,8 +204,12 @@ public final class AvroDictionary: @unchecked Sendable {
                 return $0.keyLen < $1.keyLen
             }
             for entry in sortedPrefixes {
-                appendUnique(entry.word, source: .userHistory, annotation: "★")
-                if result.count >= limit { break }
+                if isEnglishWord(entry.word) {
+                    if !learnedEnglish.contains(entry.word) { learnedEnglish.append(entry.word) }
+                } else {
+                    appendUnique(entry.word, source: .userHistory, annotation: "★")
+                    if result.count >= limit { break }
+                }
             }
         }
 
@@ -263,7 +276,21 @@ public final class AvroDictionary: @unchecked Sendable {
             appendUnique(phoneticText, source: .phonetic)
         }
 
-        return Array(result.prefix(limit))
+        // 8. Reserve bottom slots for learned English words + the current raw English word as the very last item
+        let showRawEnglish = !raw.isEmpty && raw != phoneticText && !seen.contains(raw)
+        let extraEnglish = learnedEnglish.filter { $0 != raw && !seen.contains($0) }.prefix(2)
+        let reservedTailCount = extraEnglish.count + (showRawEnglish ? 1 : 0)
+        let bengaliCap = max(1, limit - reservedTailCount)
+
+        var finalResult = Array(result.prefix(bengaliCap))
+        for eng in extraEnglish {
+            finalResult.append(CandidateItem(text: eng, source: .userHistory, annotation: "en ★"))
+        }
+        if showRawEnglish {
+            finalResult.append(CandidateItem(text: raw, source: .phonetic, annotation: "en"))
+        }
+
+        return finalResult
     }
 
     private static let edgePunctuation = CharacterSet(charactersIn: ".,।॥!?;:\"'“”‘’()[]{}…")
