@@ -29,6 +29,13 @@ public final class AvroDictionary: @unchecked Sendable {
     public init(loadBundledAsync: Bool = true) {
         loadBuiltInEntries()
         loadUserOverridesAndHistory()
+        DistributedNotificationCenter.default().addObserver(
+            forName: InputMethodIPC.clearUserHistoryNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.clearUserHistory(broadcast: false)
+        }
         if loadBundledAsync {
             if let bundledDir = Self.defaultBundledDictionariesDirectory() {
                 ioQueue.async { [weak self] in
@@ -144,7 +151,25 @@ public final class AvroDictionary: @unchecked Sendable {
         if let learned = userHistory[raw] ?? (hasExplicitAvroCase ? nil : userHistory[key]) {
             let sortedLearned = learned.sorted { $0.value > $1.value }.map(\.key)
             for word in sortedLearned {
-                appendUnique(word, source: .userHistory)
+                appendUnique(word, source: .userHistory, annotation: "★")
+            }
+        }
+
+        // 2b. Prefix completions from learned user history (custom names, new words, personal style)
+        if key.count >= 2 && result.count < limit {
+            let prefixEntries: [(word: String, count: Int, keyLen: Int)] = userHistory.flatMap { histKey, counts -> [(word: String, count: Int, keyLen: Int)] in
+                let matchesPrefix = histKey.hasPrefix(raw) || (!hasExplicitAvroCase && histKey.lowercased().hasPrefix(key))
+                guard matchesPrefix, histKey != raw, histKey != key else { return [] }
+                return counts.map { (word: $0.key, count: $0.value, keyLen: histKey.count) }
+            }
+
+            let sortedPrefixes = prefixEntries.sorted {
+                if $0.count != $1.count { return $0.count > $1.count }
+                return $0.keyLen < $1.keyLen
+            }
+            for entry in sortedPrefixes {
+                appendUnique(entry.word, source: .userHistory, annotation: "★")
+                if result.count >= limit { break }
             }
         }
 
@@ -226,6 +251,34 @@ public final class AvroDictionary: @unchecked Sendable {
         lock.unlock()
 
         saveUserHistoryAsync(snapshot)
+    }
+
+    /// Number of distinct phonetic keys saved in the user's personal learned dictionary.
+    public var learnedWordCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return userHistory.count
+    }
+
+    /// Clears all learned personal words from memory and disk.
+    public func clearUserHistory(broadcast: Bool = true) {
+        lock.lock()
+        userHistory.removeAll()
+        lock.unlock()
+
+        ioQueue.async {
+            let historyURL = InputMethodIPC.dictionariesDirectory.appendingPathComponent("avro_user_history.json")
+            try? FileManager.default.removeItem(at: historyURL)
+        }
+
+        if broadcast {
+            DistributedNotificationCenter.default().postNotificationName(
+                InputMethodIPC.clearUserHistoryNotification,
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
+        }
     }
 
     // MARK: - Phonetic Skeleton & Suffix Helpers

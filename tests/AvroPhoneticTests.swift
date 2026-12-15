@@ -199,5 +199,21 @@ for ch in ",," { _ = engine.handleCharacter(ch) }
 runner.assertEqual(engine.state.activeText, "্", "Standalone leading ,, -> ্")
 engine.reset()
 
+// 4. Personal dictionary prefix learning for new/custom words
+for ch in "sayedjohon" { _ = engine.handleCharacter(ch) }
+let committedNew = engine.commitCurrent(appending: " ")
+if case .commit(let text, _) = committedNew {
+    runner.assertEqual(text, "সায়েদজহন ", "Commit new custom word")
+} else {
+    runner.assertTrue(false, "Expected .commit for custom word")
+}
+for ch in "saye" { _ = engine.handleCharacter(ch) }
+runner.assertTrue(
+    engine.state.candidates.contains(where: { $0.text == "সায়েদজহন" }),
+    "Prefix 'saye' suggests learned custom word 'সায়েদজহন'"
+)
+engine.reset()
+dict.clearUserHistory(broadcast: false)
+
 print("AvroPhoneticTests finished: \(runner.passed) passed, \(runner.failed) failed.")
 exit(runner.failed == 0 ? 0 : 1)

@@ -274,6 +274,24 @@ public struct DashboardKeyboardView: View {
                         step: 1
                     )
                 }
+
+                Divider()
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Personal Learned Dictionary (\(AvroDictionary.shared.learnedWordCount) custom words)")
+                            .font(.subheadline)
+                        Text("Automatically learns new words & names you type when pressing Space or Enter.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Clear Learned") {
+                        AvroDictionary.shared.clearUserHistory()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(AvroDictionary.shared.learnedWordCount == 0)
+                }
             }
             .padding(6)
         }

@@ -135,6 +135,7 @@ public enum InputMethodIPC {
 
     public static let configChangedNotification = Notification.Name("com.agentspeak.inputmethod.configChanged")
     public static let languageChangedNotification = Notification.Name("com.agentspeak.inputmethod.languageChanged")
+    public static let clearUserHistoryNotification = Notification.Name("com.agentspeak.inputmethod.clearUserHistory")
 
     public static var configDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
