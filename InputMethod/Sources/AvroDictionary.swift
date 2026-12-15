@@ -266,14 +266,18 @@ public final class AvroDictionary: @unchecked Sendable {
         return Array(result.prefix(limit))
     }
 
+    private static let edgePunctuation = CharacterSet(charactersIn: ".,।॥!?;:\"'“”‘’()[]{}…")
+
     /// Records a user's candidate choice to boost future suggestions.
     public func recordSelection(raw: String, chosen: String) {
-        guard raw.count >= 2, !chosen.isEmpty else { return }
+        let cleanRaw = raw.trimmingCharacters(in: Self.edgePunctuation)
+        let cleanChosen = chosen.trimmingCharacters(in: Self.edgePunctuation)
+        guard cleanRaw.count >= 2, !cleanChosen.isEmpty else { return }
 
         lock.lock()
-        var counts = userHistory[raw] ?? [:]
-        counts[chosen, default: 0] += 1
-        userHistory[raw] = counts
+        var counts = userHistory[cleanRaw] ?? [:]
+        counts[cleanChosen, default: 0] += 1
+        userHistory[cleanRaw] = counts
         let snapshot = userHistory
         lock.unlock()
 
@@ -579,7 +583,21 @@ public final class AvroDictionary: @unchecked Sendable {
         let historyURL = dir.appendingPathComponent("avro_user_history.json")
         if let data = try? Data(contentsOf: historyURL),
            let decoded = try? JSONDecoder().decode([String: [String: Int]].self, from: data) {
-            userHistory = decoded
+            var sanitized: [String: [String: Int]] = [:]
+            for (rawKey, counts) in decoded {
+                let cleanRaw = rawKey.trimmingCharacters(in: Self.edgePunctuation)
+                guard cleanRaw.count >= 2 else { continue }
+                var bucket = sanitized[cleanRaw] ?? [:]
+                for (word, count) in counts {
+                    let cleanWord = word.trimmingCharacters(in: Self.edgePunctuation)
+                    guard !cleanWord.isEmpty else { continue }
+                    bucket[cleanWord, default: 0] += count
+                }
+                if !bucket.isEmpty {
+                    sanitized[cleanRaw] = bucket
+                }
+            }
+            userHistory = sanitized
         }
 
         reloadCustomPhrases()

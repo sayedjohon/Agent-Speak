@@ -156,8 +156,10 @@ public final class AvroPhoneticEngine: InputLanguageEngine {
         let (cleanRaw, _) = splitTrailingSingleComma(rawBuffer)
 
         if config.enableDictionary, !chosen.isEmpty, !cleanRaw.isEmpty {
-            let cleanChosen = chosen.hasSuffix(",") ? String(chosen.dropLast()) : chosen
-            dictionary.recordSelection(raw: cleanRaw, chosen: cleanChosen)
+            let (strippedRaw, strippedChosen) = Self.stripEdgePunctuation(raw: cleanRaw, chosen: chosen)
+            if !strippedRaw.isEmpty && !strippedChosen.isEmpty {
+                dictionary.recordSelection(raw: strippedRaw, chosen: strippedChosen)
+            }
         }
 
         reset()
@@ -187,8 +189,10 @@ public final class AvroPhoneticEngine: InputLanguageEngine {
         let (cleanRaw, _) = splitTrailingSingleComma(rawBuffer)
 
         if config.enableDictionary, !cleanRaw.isEmpty {
-            let cleanChosen = chosen.hasSuffix(",") ? String(chosen.dropLast()) : chosen
-            dictionary.recordSelection(raw: cleanRaw, chosen: cleanChosen)
+            let (strippedRaw, strippedChosen) = Self.stripEdgePunctuation(raw: cleanRaw, chosen: chosen)
+            if !strippedRaw.isEmpty && !strippedChosen.isEmpty {
+                dictionary.recordSelection(raw: strippedRaw, chosen: strippedChosen)
+            }
         }
 
         reset()
@@ -199,6 +203,14 @@ public final class AvroPhoneticEngine: InputLanguageEngine {
         rawBuffer = ""
         selectedIndex = 0
         state = .empty
+    }
+
+    private static let edgePunctuation = CharacterSet(charactersIn: ".,।॥!?;:\"'“”‘’()[]{}…")
+
+    private static func stripEdgePunctuation(raw: String, chosen: String) -> (String, String) {
+        let cleanRaw = raw.trimmingCharacters(in: edgePunctuation)
+        let cleanChosen = chosen.trimmingCharacters(in: edgePunctuation)
+        return (cleanRaw, cleanChosen)
     }
 
     // MARK: - Private Composition & Rule Evaluation
