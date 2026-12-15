@@ -220,8 +220,6 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
         
         guard let item = statusItem, let button = item.button else { return }
         
-        // Use live 3D gradient orb view in the menu bar
-        button.image = nil
         let isSpeaking = SpeechQueueManager.shared.isSpeaking
         button.toolTip = isSpeaking ? "Agent Speak: Speaking... (Click for options)" : "Agent Speak: Ready (Click for options)"
         
@@ -233,6 +231,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
             trayHostingView = hosting
         }
         
+        applyTrayIconState(button: button, isSpeaking: isSpeaking)
+        
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -243,6 +243,20 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let button = self.statusItem?.button else { return }
             button.toolTip = isSpeaking ? "Agent Speak: Speaking... (Click for options)" : "Agent Speak: Ready (Click for options)"
+            self.applyTrayIconState(button: button, isSpeaking: isSpeaking)
+        }
+    }
+
+    private func applyTrayIconState(button: NSStatusBarButton, isSpeaking: Bool) {
+        if isSpeaking {
+            button.image = nil
+            trayHostingView?.isHidden = false
+        } else {
+            trayHostingView?.isHidden = true
+            let symbol = NSImage(systemSymbolName: "ellipsis.message.fill", accessibilityDescription: "Agent Speak")?
+                .withSymbolConfiguration(.init(pointSize: 15, weight: .medium)) ?? idleIcon
+            symbol?.isTemplate = true
+            button.image = symbol
         }
     }
     

@@ -173,6 +173,112 @@ class StreamingAudioManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
     
+    /// Renders text to a WAV file using AVSpeechSynthesizer.write, supporting Siri Natural/Neural and Premium voices.
+    private func renderWithAVSpeech(text: String, voiceSpec: String, outputPath: String, rate: Float, pitch: Float) -> Bool {
+        let resolvedVoice: AVSpeechSynthesisVoice? =
+            AVSpeechSynthesisVoice(identifier: voiceSpec) ??
+            AVSpeechSynthesisVoice.speechVoices().first(where: { $0.name.caseInsensitiveCompare(voiceSpec) == .orderedSame })
+
+        guard let voice = resolvedVoice else {
+            // Siri Natural/Neural voices are restricted to Apple-signed binaries (e.g. /usr/bin/swift).
+            // Delegate to the bundled siri_tts.swift helper when voiceSpec is a Siri/Gryphon voice or name.
+            let lower = voiceSpec.lowercased()
+            if lower.contains(".siri.") || lower.contains("gryphon") || lower.hasPrefix("voice ") {
+                if let scriptPath = Bundle.main.path(forResource: "siri_tts", ofType: "swift") {
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
+                    proc.arguments = [scriptPath, voiceSpec, outputPath, text, String(format: "%.3f", rate), String(format: "%.3f", pitch)]
+                    self.registerProcess(proc)
+                    try? proc.run()
+                    proc.waitUntilExit()
+                    self.unregisterProcess(proc)
+
+                    if !isCancelled,
+                       FileManager.default.fileExists(atPath: outputPath),
+                       let attrs = try? FileManager.default.attributesOfItem(atPath: outputPath),
+                       (attrs[.size] as? Int64 ?? 0) > 400 {
+                        NSLog("[AgentSpeak] SiriTTS helper rendered %@ to %@", voiceSpec, outputPath)
+                        return true
+                    }
+                }
+            }
+            NSLog("[AgentSpeak] AVSpeech: could not resolve voice '%@'", voiceSpec)
+            return false
+        }
+        NSLog("[AgentSpeak] AVSpeech: rendering with %@ (%@)", voice.name, voice.identifier)
+
+        let synth = AVSpeechSynthesizer()
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = voice
+        utterance.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+        utterance.pitchMultiplier = min(max(pitch, 0.5), 2.0)
+
+        let doneSem = DispatchSemaphore(value: 0)
+        var outputFile: AVAudioFile?
+        var totalFrames: AVAudioFrameCount = 0
+        var writeFailed = false
+        let outURL = URL(fileURLWithPath: outputPath)
+        try? FileManager.default.removeItem(at: outURL)
+
+        synth.write(utterance) { [weak self] buffer in
+            if self?.isCancelled == true {
+                synth.stopSpeaking(at: .immediate)
+                outputFile = nil
+                doneSem.signal()
+                return
+            }
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            if pcm.frameLength == 0 {
+                outputFile = nil
+                doneSem.signal()
+                return
+            }
+            if outputFile == nil {
+                do {
+                    outputFile = try AVAudioFile(
+                        forWriting: outURL,
+                        settings: pcm.format.settings,
+                        commonFormat: pcm.format.commonFormat,
+                        interleaved: pcm.format.isInterleaved
+                    )
+                } catch {
+                    NSLog("[AgentSpeak] AVSpeech: AVAudioFile init failed: %@", error.localizedDescription)
+                    writeFailed = true
+                    outputFile = nil
+                    doneSem.signal()
+                    return
+                }
+            }
+            do {
+                try outputFile?.write(from: pcm)
+                totalFrames += pcm.frameLength
+            } catch {
+                NSLog("[AgentSpeak] AVSpeech: AVAudioFile write failed: %@", error.localizedDescription)
+                writeFailed = true
+                outputFile = nil
+                doneSem.signal()
+            }
+        }
+
+        let waitResult = doneSem.wait(timeout: .now() + 20.0)
+        if waitResult == .timedOut || writeFailed || isCancelled || totalFrames == 0 {
+            NSLog("[AgentSpeak] AVSpeech: aborted (timeout=%d, writeFailed=%d, cancelled=%d, frames=%u)", waitResult == .timedOut ? 1 : 0, writeFailed ? 1 : 0, isCancelled ? 1 : 0, totalFrames)
+            if waitResult == .timedOut || isCancelled {
+                synth.stopSpeaking(at: .immediate)
+            }
+            try? FileManager.default.removeItem(at: outURL)
+            return false
+        }
+
+        if FileManager.default.fileExists(atPath: outputPath),
+           let attrs = try? FileManager.default.attributesOfItem(atPath: outputPath),
+           (attrs[.size] as? Int64 ?? 0) > 400 {
+            NSLog("[AgentSpeak] AVSpeech: rendered %u frames to %@", totalFrames, outputPath)
+            return true
+        }
+        return false
+    }
+
     private func renderChunk(index: Int) {
         guard index < chunks.count, !isCancelled else { return }
         let c = chunks[index]
@@ -181,17 +287,24 @@ class StreamingAudioManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         var engine = "macos_default"
         var voice = "Jarvis_Best"
         var macosVoice = "default"
+        var siriPace: Double = 1.0
+        var siriExpressivity: Double = 0.5
         let configPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".agentspeak/config.json")
         if let data = try? Data(contentsOf: configPath),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let audio = json["audio"] as? [String: Any] {
             engine = audio["engine"] as? String ?? "macos_default"
             macosVoice = audio["macos_voice"] as? String ?? "default"
+            siriPace = audio["siri_pace"] as? Double ?? 1.0
+            siriExpressivity = audio["siri_expressivity"] as? Double ?? 0.5
             if let ptts = audio["pocket_tts"] as? [String: Any],
                let v = ptts["voice"] as? String {
                 voice = v
             }
         }
+        let avRate = Float(min(max(0.5 + (siriPace - 1.0) * 0.38, 0.25), 0.80))
+        let avPitch = Float(min(max(0.90 + siriExpressivity * 0.25, 0.80), 1.25))
+        let sayWpm = Int(min(max(195.0 * siriPace, 120.0), 320.0))
         
         var renderedSuccessfully = false
         
@@ -226,12 +339,19 @@ class StreamingAudioManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 pocketVoice: voice,
                 engine: engine
             )
+
+            // Attempt 0: AVSpeechSynthesizer.write (supports Siri Natural/Neural & Premium voices that /usr/bin/say cannot render)
+            if let v = sayVoice, !v.isEmpty && v != "default" && !v.hasPrefix("siri_pending:") {
+                if renderWithAVSpeech(text: c.text, voiceSpec: v, outputPath: c.filePath, rate: avRate, pitch: avPitch) {
+                    renderedSuccessfully = true
+                }
+            }
             
             let runSay = { (voiceName: String?) -> Bool in
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-                var args = ["--file-format=WAVE", "--data-format=LEI16@22050"]
-                if let v = voiceName, !v.isEmpty && v != "default" {
+                var args = ["--file-format=WAVE", "--data-format=LEI16@22050", "-r", "\(sayWpm)"]
+                if let v = voiceName, !v.isEmpty && v != "default" && !v.hasPrefix("siri_pending:") {
                     args.append(contentsOf: ["-v", v])
                 }
                 args.append(contentsOf: ["-o", c.filePath, c.text])
@@ -250,14 +370,16 @@ class StreamingAudioManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 return false
             }
             
-            // Attempt 1: Try with resolved voice
-            if runSay(sayVoice) {
-                renderedSuccessfully = true
-            } else if sayVoice != nil && !self.isCancelled {
-                // Attempt 2: If specific voice failed, retry with system default voice
-                NSLog("[AgentSpeak] Voice '%@' failed for chunk %d. Retrying with system default.", sayVoice ?? "", index)
-                if runSay(nil) {
+            // Attempt 1: Try with resolved voice via /usr/bin/say
+            if !renderedSuccessfully && !self.isCancelled {
+                if runSay(sayVoice) {
                     renderedSuccessfully = true
+                } else if sayVoice != nil && !self.isCancelled {
+                    // Attempt 2: If specific voice failed, retry with system default voice
+                    NSLog("[AgentSpeak] Voice '%@' failed for chunk %d. Retrying with system default.", sayVoice ?? "", index)
+                    if runSay(nil) {
+                        renderedSuccessfully = true
+                    }
                 }
             }
             

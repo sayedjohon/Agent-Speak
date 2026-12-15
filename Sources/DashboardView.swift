@@ -2,18 +2,6 @@ import SwiftUI
 import Cocoa
 import AVFoundation
 
-// MARK: - System Voice Model
-public struct SystemVoiceItem: Identifiable, Hashable {
-    public var id: String { tag }
-    public let tag: String
-    public let label: String
-    
-    public init(tag: String, label: String) {
-        self.tag = tag
-        self.label = label
-    }
-}
-
 // MARK: - Dashboard Navigation Tabs
 enum DashboardTab: String, CaseIterable, Identifiable {
     case voice = "Voice & Audio"
@@ -64,6 +52,8 @@ public struct DashboardView: View {
     @State private var isEnabled: Bool = true
     @State private var voiceEngine: String = "macos_default"
     @State private var macosVoice: String = "default"
+    @State private var siriPace: Double = 1.0
+    @State private var siriExpressivity: Double = 0.5
     @State private var pocketVoice: String = "Jarvis_Best"
     @State private var skipSeconds: Int = 5
     @State private var showTrayIcon: Bool = true
@@ -110,6 +100,8 @@ public struct DashboardView: View {
         if let audio = json["audio"] as? [String: Any] {
             if let engine = audio["engine"] as? String { voiceEngine = engine }
             if let mv = audio["macos_voice"] as? String { macosVoice = mv }
+            if let pace = audio["siri_pace"] as? Double { siriPace = pace }
+            if let exp = audio["siri_expressivity"] as? Double { siriExpressivity = exp }
             if let s = audio["skip_seconds"] as? Int { skipSeconds = s }
             if let ptts = audio["pocket_tts"] as? [String: Any], let v = ptts["voice"] as? String { pocketVoice = v }
             codeSpeech.loadConfiguration()
@@ -148,6 +140,8 @@ public struct DashboardView: View {
         var audio = json["audio"] as? [String: Any] ?? [:]
         audio["engine"] = voiceEngine
         audio["macos_voice"] = macosVoice
+        audio["siri_pace"] = siriPace
+        audio["siri_expressivity"] = siriExpressivity
         audio["skip_seconds"] = skipSeconds
         audio["speak_code_blocks"] = codeSpeech.speakCodeBlocks
         var ptts = audio["pocket_tts"] as? [String: Any] ?? [:]
@@ -183,31 +177,7 @@ public struct DashboardView: View {
     }
     
     private func loadAvailableVoices() -> [SystemVoiceItem] {
-        var items: [SystemVoiceItem] = [
-            SystemVoiceItem(tag: "default", label: "Default (System Default)")
-        ]
-        let curated: [(tag: String, label: String)] = [
-            ("Samantha", "Samantha (US English)"), ("Daniel", "Daniel (British English)"),
-            ("Karen", "Karen (Australian English)"), ("Moira", "Moira (Irish English)"),
-            ("Rishi", "Rishi (Indian English)"), ("Tessa", "Tessa (South African English)"),
-            ("Fred", "Fred (Classic macOS)"), ("Piya", "Piya (Bengali)"), ("Alex", "Alex (Natural US)")
-        ]
-        var seen = Set<String>(["default"])
-        for c in curated {
-            items.append(SystemVoiceItem(tag: c.tag, label: c.label))
-            seen.insert(c.tag.lowercased())
-        }
-        
-        let avVoices = AVSpeechSynthesisVoice.speechVoices()
-        for v in avVoices {
-            let name = v.name
-            if !seen.contains(name.lowercased()) {
-                seen.insert(name.lowercased())
-                let loc = Locale.current.localizedString(forIdentifier: v.language) ?? v.language
-                items.append(SystemVoiceItem(tag: name, label: "\(name) (\(loc))"))
-            }
-        }
-        return items
+        return SiriVoiceCatalog.loadAvailableVoices()
     }
     
     // MARK: - View Layout
@@ -487,6 +457,8 @@ public struct DashboardView: View {
                             Button(action: {
                                 if queueManager.isSpeaking {
                                     queueManager.stopCurrent()
+                                } else if macosVoice.hasPrefix("siri_pending:") {
+                                    SiriVoiceCatalog.previewPendingVoice(macosVoice)
                                 } else {
                                     let sampleText = PersonaGreetingManager.shared.previewSample()
                                     queueManager.enqueue(source: selectedVoiceDisplayName, text: sampleText, immediate: true)
@@ -504,6 +476,14 @@ public struct DashboardView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
+
+                        SiriPaceExpressivityView(
+                            siriPace: $siriPace,
+                            siriExpressivity: $siriExpressivity,
+                            isPendingDownload: macosVoice.hasPrefix("siri_pending:"),
+                            onSave: { saveConfig() },
+                            onRefreshVoices: { availableSystemVoices = loadAvailableVoices() }
+                        )
                     } else {
                         // Pocket-TTS Neural Engine
                         if !pocketTTS.isInstalled {

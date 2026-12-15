@@ -227,6 +227,7 @@ public struct GradientOrbVisualizerView: View {
 public struct TrayGradientOrbView: View {
     @ObservedObject var queueManager = SpeechQueueManager.shared
     @ObservedObject var meter = AudioLevelMeter.shared
+    @Environment(\.controlActiveState) private var activeState
     
     public init() {}
     
@@ -261,6 +262,7 @@ public struct TrayGradientOrbView: View {
             }
         }
         .frame(width: 22, height: 20)
+        .opacity(activeState == .inactive ? 0.45 : 1.0)
         .allowsHitTesting(false)
     }
 }
