@@ -805,6 +805,39 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
     }
     
     // MARK: - Global HotKeys (Carbon)
+    private var keyboardSwitchHotKeyRef: EventHotKeyRef?
+    private var imShortcutObserver: NSObjectProtocol?
+
+    private func carbonModifiers(from nsRaw: UInt) -> UInt32 {
+        let flags = NSEvent.ModifierFlags(rawValue: nsRaw)
+        var carbon: UInt32 = 0
+        if flags.contains(.command) { carbon |= UInt32(cmdKey) }
+        if flags.contains(.control) { carbon |= UInt32(controlKey) }
+        if flags.contains(.option) { carbon |= UInt32(optionKey) }
+        if flags.contains(.shift) { carbon |= UInt32(shiftKey) }
+        return carbon
+    }
+
+    private func registerKeyboardSwitchHotKey() {
+        if let oldRef = keyboardSwitchHotKeyRef {
+            UnregisterEventHotKey(oldRef)
+            keyboardSwitchHotKeyRef = nil
+        }
+        let imConfig = InputMethodIPC.loadConfig()
+        let mods = carbonModifiers(from: imConfig.switchShortcutModifiers)
+        let sig: OSType = 0x4153504B // "ASPK"
+        var ref: EventHotKeyRef?
+        if RegisterEventHotKey(
+            UInt32(imConfig.switchShortcutKeyCode),
+            mods,
+            EventHotKeyID(signature: sig, id: 7),
+            GetEventDispatcherTarget(),
+            0,
+            &ref
+        ) == noErr {
+            keyboardSwitchHotKeyRef = ref
+        }
+    }
     
     private func registerGlobalHotKeys() {
         var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -837,6 +870,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
                 case 6: // Ctrl + R: Replay Last Speech
                     NSLog("[AgentSpeak] Carbon HotKey Ctrl+R fired.")
                     appDelegate.replayLastSpeech()
+                case 7: // Keyboard Language Switch (consumes event so apps don't select text)
+                    InputMethodManager.shared.cycleLanguage()
                 default:
                     break
                 }
@@ -858,31 +893,24 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
                 hotKeyRefs.append(r)
             }
         }
+
+        registerKeyboardSwitchHotKey()
+        imShortcutObserver = DistributedNotificationCenter.default().addObserver(
+            forName: InputMethodIPC.configChangedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.registerKeyboardSwitchHotKey()
+        }
         
-        // Redundant NSEvent Global Monitor for Control + G, Control + R, and Keyboard Language Switch
+        // Redundant NSEvent Global Monitor for Control + G and Control + R
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let imConfig = InputMethodManager.shared.config
-            let relevantFlags = event.modifierFlags.intersection([.command, .control, .option, .shift]).rawValue
-            if event.keyCode == imConfig.switchShortcutKeyCode && relevantFlags == imConfig.switchShortcutModifiers {
-                Task { @MainActor in
-                    InputMethodManager.shared.cycleLanguage()
-                }
-                return
-            }
             guard event.modifierFlags.contains(.control), let key = event.charactersIgnoringModifiers?.lowercased() else { return }
             if key == "g" || event.keyCode == 5 { DispatchQueue.main.async { self?.toggleHandsFreeGestures() } }
             else if key == "r" || event.keyCode == 15 { DispatchQueue.main.async { self?.replayLastSpeech() } }
         }
         
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let imConfig = InputMethodManager.shared.config
-            let relevantFlags = event.modifierFlags.intersection([.command, .control, .option, .shift]).rawValue
-            if event.keyCode == imConfig.switchShortcutKeyCode && relevantFlags == imConfig.switchShortcutModifiers {
-                Task { @MainActor in
-                    InputMethodManager.shared.cycleLanguage()
-                }
-                return nil
-            }
             guard event.modifierFlags.contains(.control), let key = event.charactersIgnoringModifiers?.lowercased() else { return event }
             if key == "g" || event.keyCode == 5 { DispatchQueue.main.async { self?.toggleHandsFreeGestures() }; return nil }
             else if key == "r" || event.keyCode == 15 { DispatchQueue.main.async { self?.replayLastSpeech() }; return nil }
