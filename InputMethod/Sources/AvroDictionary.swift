@@ -155,14 +155,18 @@ public final class AvroDictionary: @unchecked Sendable {
             appendUnique(phoneticText, source: .phonetic)
         }
 
-        // 2. Custom user phrases / snippets (exact & prefix match, highest priority)
-        if key.count >= 2 {
-            let exactPhrase = customPhrases[raw] ?? customPhrases[key]
+        // 2. Custom user phrases / snippets (matches Roman trigger OR Bengali phonetic output, exact & prefix)
+        if key.count >= 2 || phoneticText.count >= 2 {
+            let exactPhrase = customPhrases[raw] ?? customPhrases[key] ?? customPhrases[phoneticText]
             if let phrase = exactPhrase {
                 appendUnique(phrase, source: .userHistory, annotation: "phrase")
             }
             let prefixPhrases = customPhrases
-                .filter { ($0.key.hasPrefix(key) || $0.key.hasPrefix(raw)) && $0.key != key && $0.key != raw }
+                .filter { trig, _ in
+                    let matchesRoman = key.count >= 2 && (trig.hasPrefix(key) || trig.hasPrefix(raw)) && trig != key && trig != raw
+                    let matchesBengali = phoneticText.count >= 2 && trig.hasPrefix(phoneticText) && trig != phoneticText
+                    return matchesRoman || matchesBengali
+                }
                 .sorted { $0.key.count < $1.key.count }
             for (_, phrase) in prefixPhrases {
                 appendUnique(phrase, source: .userHistory, annotation: "phrase")
