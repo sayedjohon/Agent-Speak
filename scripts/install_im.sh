@@ -18,14 +18,14 @@ if [[ ! -d "$BUILT_APP" ]]; then
     bash "$ROOT_DIR/scripts/build_im.sh"
 fi
 
-echo "==> Stopping any running AgentSpeakIM instance..."
-pkill -x "AgentSpeakIM" 2>/dev/null || true
-sleep 0.4
-
 echo "==> Installing to $DEST_APP"
 mkdir -p "$USER_IM_DIR"
 rm -rf "$DEST_APP"
 cp -R "$BUILT_APP" "$DEST_APP"
+
+echo "==> Restarting AgentSpeakIM so macOS loads the new binary..."
+pkill -9 -x "AgentSpeakIM" 2>/dev/null || true
+sleep 0.4
 
 # Optionally embed inside Agent Speak.app bundle for self-contained distribution
 if [[ -n "${AGENT_SPEAK_APP:-}" && -d "$AGENT_SPEAK_APP" ]]; then
