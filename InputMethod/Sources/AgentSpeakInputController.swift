@@ -24,6 +24,15 @@ private final class IMConfigCache {
     func reload() {
         current = InputMethodIPC.loadConfig()
     }
+
+    func updateActiveLanguage(_ language: InputLanguageID) {
+        guard current.activeLanguage != language else { return }
+        current.activeLanguage = language
+        let snapshot = current
+        DispatchQueue.global(qos: .utility).async {
+            _ = InputMethodIPC.saveConfig(snapshot, notify: false)
+        }
+    }
 }
 
 /// Primary `IMKInputController` subclass instantiated by `IMKServer` for each client session.
@@ -92,6 +101,10 @@ final class AgentSpeakInputController: IMKInputController {
     override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
         if tag == kTextServiceInputModePropertyTag, let modeID = value as? String {
             let newLang = InputEngineRegistry.shared.languageID(forInputMode: modeID)
+            config.activeLanguage = newLang
+            MainActor.assumeIsolated {
+                IMConfigCache.shared.updateActiveLanguage(newLang)
+            }
             switchEngine(to: newLang, client: (sender as? IMKTextInput) ?? self.client())
             InputMethodIPC.postLanguageChanged(newLang)
         }
